@@ -22,6 +22,29 @@ cd backend
 dotnet test .\PermissionSystem.sln
 ```
 
+Windows 下，单元测试项目默认使用当前 SDK 的 dotnet 宿主运行 VSTest，避免独立 testhost 在受限环境加载本地 TLS 测试私钥时被拒绝访问。若运行器已指定其他参数，可从 backend 目录显式指定测试宿主。
+
+```powershell
+dotnet test .\PermissionSystem.UnitTests -- "RunConfiguration.DotNetHostPath=$((Get-Command dotnet).Source)"
+```
+
+该用例在本机回环地址验证客户端拒绝不受信任的证书，无需把测试证书导入受信任根。SQL Server 用例需要隔离测试库，跳过的用例应单独记录。
+
+### 本机 SQL Server 集成测试
+
+在 Windows 上使用 PowerShell 7，从仓库根目录运行。首次运行前先还原依赖，并确保本机已有独立的 `PermissionSystem_IntegrationTests` 库，已应用仓库中的全部迁移。
+
+```powershell
+dotnet restore .\backend\PermissionSystem.IntegrationTests
+pwsh -NoProfile -File .\scripts\test-local-sqlserver.ps1
+```
+
+默认只运行 `Category=SqlServer`。加上 `-AllIntegrationTests` 可运行整个集成测试项目。可用 `-Configuration` 指定构建配置，默认使用 `Debug`。核对测试汇总中的跳过数，当前 SQL Server 用例共 52 个。
+
+脚本从 `backend/PermissionSystem.Api/appsettings.Development.local.json` 读取本机开发库配置，在内存中切换到专用测试库，核对服务器、库名和 EF 迁移记录后，仅向本次 `dotnet test` 子进程传入测试环境变量。OAuth 测试会初始化数据，部分用例会写入和清理测试记录。请为这个库保留独立用途，避免多个测试进程同时使用它。直接运行普通 `dotnet test` 时，未配置测试环境变量的 SQL 用例仍会跳过。
+
+### 单个项目与构建
+
 运行单个测试项目：
 
 ```powershell

@@ -12,6 +12,11 @@ using PermissionSystem.Shared.Exceptions;
 
 namespace PermissionSystem.IntegrationTests.AiCenter;
 
+// The commit fence holds key-range locks on Roles and UserRoles while other fixtures insert memberships.
+[CollectionDefinition(nameof(AnomalySqlCollection), DisableParallelization = true)]
+public sealed class AnomalySqlCollection { }
+
+[Collection(nameof(AnomalySqlCollection))]
 public sealed class Aic011AnomalySqlTests
 {
     private const string ConnectionVariable = "PERMISSION_SYSTEM_AIC011_SQL_TEST_CONNECTION";

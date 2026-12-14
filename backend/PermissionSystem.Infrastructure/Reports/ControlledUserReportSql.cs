@@ -76,8 +76,8 @@ public static class ControlledUserReportSql
         if (request.Mode == "Rows")
         {
             command.CommandText = source + " SELECT (SELECT COUNT_BIG(*) FROM filtered) AS TotalCount, " +
-                "(SELECT TOP (@__MaxRows) [Id], [DepartmentId], [UserName], [DisplayName], [IsEnabled], [CreatedAt] " +
-                "FROM filtered ORDER BY [UserName], [Id] FOR JSON PATH, INCLUDE_NULL_VALUES) AS RowsJson";
+                "COALESCE((SELECT TOP (@__MaxRows) [Id], [DepartmentId], [UserName], [DisplayName], [IsEnabled], [CreatedAt] " +
+                "FROM filtered ORDER BY [UserName], [Id] FOR JSON PATH, INCLUDE_NULL_VALUES), N'[]') AS RowsJson";
             return;
         }
         const string counts = "COUNT_BIG(*) AS UserCount, COALESCE(SUM(CAST(CASE WHEN [IsEnabled] = 1 THEN 1 ELSE 0 END AS bigint)), 0) AS EnabledUserCount, " +
@@ -93,7 +93,7 @@ public static class ControlledUserReportSql
         var order = request.Dimension == "DepartmentId" ? "[UserCount] DESC, CASE WHEN [Key] IS NULL THEN 0 ELSE 1 END, [Key]" : "[Key]";
         command.CommandText = source + $", grouped AS (SELECT {key} AS [Key], {counts} FROM filtered GROUP BY {groupColumn}) " +
             "SELECT " + counts + ", (SELECT COUNT_BIG(*) FROM grouped) AS TotalGroupCount, " +
-            "(SELECT TOP (@__MaxRows) [Key], [UserCount] AS [Values.UserCount], [EnabledUserCount] AS [Values.EnabledUserCount], " +
-            $"[DisabledUserCount] AS [Values.DisabledUserCount] FROM grouped ORDER BY {order} FOR JSON PATH, INCLUDE_NULL_VALUES) AS GroupsJson FROM filtered";
+            "COALESCE((SELECT TOP (@__MaxRows) [Key], [UserCount] AS [Values.UserCount], [EnabledUserCount] AS [Values.EnabledUserCount], " +
+            $"[DisabledUserCount] AS [Values.DisabledUserCount] FROM grouped ORDER BY {order} FOR JSON PATH, INCLUDE_NULL_VALUES), N'[]') AS GroupsJson FROM filtered";
     }
 }

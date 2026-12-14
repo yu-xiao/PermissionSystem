@@ -5,6 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- On Windows, use the SDK host for the loopback TLS test's temporary private key. -->
+    <VSTestCLIRunSettings Condition="'$(OS)' == 'Windows_NT' and '$(VSTestCLIRunSettings)' == '' and Exists('$(DOTNET_HOST_PATH)')">RunConfiguration.DotNetHostPath=$(DOTNET_HOST_PATH)</VSTestCLIRunSettings>
   </PropertyGroup>
 
   <ItemGroup>

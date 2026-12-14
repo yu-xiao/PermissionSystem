@@ -11,10 +11,11 @@ public sealed class SignalRAccessTokenMiddleware
 
     public async Task InvokeAsync(HttpContext context)
     {
-        if (context.Request.Path.StartsWithSegments("/hubs/notifications") &&
+        var path = context.Request.Path;
+        if ((path.Equals("/hubs/notifications") || path.Equals("/hubs/ai")) &&
             string.IsNullOrWhiteSpace(context.Request.Headers.Authorization) &&
             context.Request.Query.TryGetValue("access_token", out var accessToken) &&
-            !string.IsNullOrWhiteSpace(accessToken))
+            accessToken.Count == 1 && !string.IsNullOrWhiteSpace(accessToken[0]))
         {
             context.Request.Headers.Authorization = $"Bearer {accessToken}";
         }

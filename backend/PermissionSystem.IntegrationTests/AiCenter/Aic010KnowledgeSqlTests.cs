@@ -1,3 +1,4 @@
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using PermissionSystem.Application.Abstractions;
@@ -31,7 +32,10 @@ public sealed class Aic010KnowledgeSqlTests
         await other.Database.UseTransactionAsync(transaction.GetDbTransaction());
         other.AiKnowledgeDocumentRoles.Add(new() { TenantId = otherTenant.TenantId!.Value,
             DocumentId = seed.Document.Id, RoleId = seed.RoleId });
-        await Assert.ThrowsAsync<BusinessException>(() => other.SaveChangesAsync());
+        var error = await Assert.ThrowsAsync<DbUpdateException>(() => other.SaveChangesAsync());
+        var sql = Assert.IsType<SqlException>(error.InnerException);
+        Assert.Equal(547, sql.Number);
+        Assert.Contains("FK_ai_knowledge_document_role_", sql.Message, StringComparison.Ordinal);
     }
 
     [SqlFact]

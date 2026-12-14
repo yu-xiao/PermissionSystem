@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using OpenIddict.Abstractions;
@@ -28,6 +27,8 @@ public sealed class OAuthSqlServerIntegrationTests
     private const string ConnectionEnvName = "PERMISSION_SYSTEM_SQLSERVER_TEST_CONNECTION";
     private const string AdminPassword = "Admin_12345_For_Tests";
     private const string ClientSecret = "permission-admin-secret-for-tests";
+    private static readonly string McpIntrospectionClientSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+    private static readonly string SystemConfigEncryptionKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
     [SqlServerFact]
     [Trait("Category", "SqlServer")]
@@ -470,26 +471,23 @@ public sealed class OAuthSqlServerIntegrationTests
             .WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Docker");
-                builder.ConfigureAppConfiguration((_, configurationBuilder) =>
-                {
-                    configurationBuilder.AddInMemoryCollection(new Dictionary<string, string?>
-                    {
-                        ["ConnectionStrings:DefaultConnection"] = connectionString,
-                        ["ConnectionStrings:Redis"] = "localhost:6379",
-                        ["Cache:Provider"] = "Memory",
-                        ["Cache:EnableRedis"] = "false",
-                        ["RabbitMQ:Enabled"] = "false",
-                        ["RabbitMQ:EnableConsumers"] = "false",
-                        ["RabbitMQ:EnableOutboxPublisher"] = "false",
-                        ["RateLimit:Enabled"] = "false",
-                        ["SeedData:AdminPassword"] = AdminPassword,
-                        ["SeedData:OAuthClientSecret"] = ClientSecret,
-                        ["SeedData:MobileOAuthRedirectUris:0"] = "http://localhost:5174/authorize/callback",
-                        ["SeedData:MobileOAuthPostLogoutRedirectUris:0"] = "http://localhost:5174/login",
-                        ["Security:SystemConfigEncryptionKey"] = "0123456789abcdef0123456789abcdef",
-                        ["Cors:AllowedOrigins:0"] = "http://localhost"
-                    });
-                });
+                // Infrastructure reads these settings while services are registered.
+                builder.UseSetting("ConnectionStrings:DefaultConnection", connectionString);
+                builder.UseSetting("Cache:Provider", "Memory");
+                builder.UseSetting("Cache:EnableRedis", "false");
+                builder.UseSetting("RabbitMQ:Enabled", "false");
+                builder.UseSetting("RabbitMQ:EnableConsumers", "false");
+                builder.UseSetting("RabbitMQ:EnableOutboxPublisher", "false");
+                builder.UseSetting("RateLimit:Enabled", "false");
+                builder.UseSetting("SeedData:AdminPassword", AdminPassword);
+                builder.UseSetting("SeedData:OAuthClientSecret", ClientSecret);
+                builder.UseSetting("SeedData:McpIntrospectionClientSecret", McpIntrospectionClientSecret);
+                builder.UseSetting("SeedData:MobileOAuthRedirectUris:0", "http://localhost:5174/authorize/callback");
+                builder.UseSetting("SeedData:MobileOAuthPostLogoutRedirectUris:0", "http://localhost:5174/login");
+                builder.UseSetting("Security:SystemConfigEncryptionKey", SystemConfigEncryptionKey);
+                builder.UseSetting("Cors:AllowedOrigins:0", "http://localhost");
+                builder.UseSetting("Hangfire:Enabled", "false");
+                builder.UseSetting("RateLimit:Provider", "Memory");
 
                 if (!string.IsNullOrWhiteSpace(clientIp))
                 {

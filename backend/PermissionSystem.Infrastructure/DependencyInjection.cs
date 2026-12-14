@@ -128,6 +128,8 @@ public static class DependencyInjection
         services.AddScoped<IAiCircuitBreaker, AiCircuitBreaker>();
         services.AddScoped<IAiRunCancellationProbe, AiRunCancellationProbe>();
         services.AddScoped<IAiRunExecutionStore, AiRunExecutionStore>();
+        services.AddScoped<IAiKnowledgeTextParser, AiKnowledgeTextParser>();
+        services.AddScoped<IAiKnowledgeCommitFence, AiKnowledgeCommitFence>();
         services.AddScoped<IAiAnomalyCommitFence, AiAnomalyCommitFence>();
         services.AddScoped<AiAnomalyExecutionHost>();
         services.AddScoped<IAiAnomalyExecutionHost>(p => p.GetRequiredService<AiAnomalyExecutionHost>());

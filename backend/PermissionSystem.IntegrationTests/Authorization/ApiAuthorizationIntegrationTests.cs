@@ -12,6 +12,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PermissionSystem.Api.Authorization;
+using PermissionSystem.Api.Hubs;
+using PermissionSystem.Api.Middlewares;
 using PermissionSystem.Application.Abstractions;
 using PermissionSystem.Shared.Constants;
 
@@ -68,6 +70,28 @@ public sealed class ApiAuthorizationIntegrationTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("/hubs/ai/negotiate", null, HttpStatusCode.Unauthorized)]
+    [InlineData("/hubs/notifications/negotiate", null, HttpStatusCode.Unauthorized)]
+    [InlineData("/hubs/ai/negotiate", "system:user:view", HttpStatusCode.Forbidden)]
+    [InlineData("/hubs/ai/negotiate", AiCenterConstants.ChatUsePermission, HttpStatusCode.OK)]
+    [InlineData("/hubs/notifications/negotiate", "system:user:view", HttpStatusCode.OK)]
+    public async Task HubNegotiation_EnforcesAuthenticationAndPermissions(
+        string path, string? permission, HttpStatusCode expected)
+    {
+        using var server = CreateServer();
+        using var client = server.CreateClient();
+        if (permission is not null)
+        {
+            client.DefaultRequestHeaders.Add("X-Test-User", "operator");
+            client.DefaultRequestHeaders.Add("X-Test-Permissions", permission);
+        }
+
+        using var response = await client.PostAsync(path, null);
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
     private static TestServer CreateServer()
     {
         var builder = new WebHostBuilder()
@@ -75,6 +99,7 @@ public sealed class ApiAuthorizationIntegrationTests
             {
                 services.AddHttpContextAccessor();
                 services.AddRouting();
+                services.AddSignalR();
                 services.AddAuthentication("Test")
                     .AddScheme<AuthenticationSchemeOptions, TestAuthenticationHandler>("Test", _ => { });
                 services.AddAuthorization();
@@ -86,10 +111,13 @@ public sealed class ApiAuthorizationIntegrationTests
             .Configure(app =>
             {
                 app.UseRouting();
+                app.UseMiddleware<SignalRAccessTokenMiddleware>();
                 app.UseAuthentication();
                 app.UseAuthorization();
                 app.UseEndpoints(endpoints =>
                 {
+                    endpoints.MapHub<AiHub>("/hubs/ai");
+                    endpoints.MapHub<NotificationHub>("/hubs/notifications");
                     endpoints.MapGet("/protected", () => "ok")
                         .RequireAuthorization();
                     endpoints.MapGet("/system/users", () => "ok")
