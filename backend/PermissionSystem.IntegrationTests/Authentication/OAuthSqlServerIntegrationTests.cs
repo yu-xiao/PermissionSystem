@@ -22,7 +22,7 @@ using PermissionSystem.Shared.Results;
 
 namespace PermissionSystem.IntegrationTests.Authentication;
 
-public sealed class OAuthSqlServerIntegrationTests
+public sealed partial class OAuthSqlServerIntegrationTests
 {
     private const string ConnectionEnvName = "PERMISSION_SYSTEM_SQLSERVER_TEST_CONNECTION";
     private const string AdminPassword = "Admin_12345_For_Tests";

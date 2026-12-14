@@ -1,12 +1,17 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using PermissionSystem.Application.Abstractions;
 using PermissionSystem.Application.Messaging;
+using PermissionSystem.Application.Tenants;
 using PermissionSystem.Domain.Entities;
 using PermissionSystem.Domain.Enums;
 using PermissionSystem.Domain.Repositories;
 using PermissionSystem.Infrastructure.Data;
+using PermissionSystem.Infrastructure.Locks;
+using PermissionSystem.Infrastructure.Options;
 using PermissionSystem.Infrastructure.Queries;
 using PermissionSystem.Infrastructure.Repositories;
+using PermissionSystem.Infrastructure.Tenancy;
 using PermissionSystem.Infrastructure.UnitOfWork;
 using PermissionSystem.Shared.Constants;
 using PermissionSystem.Shared.Exceptions;
@@ -110,6 +115,89 @@ public sealed class EA023SqlServerTransactionalOutboxTests
         {
             await CleanupAsync(tenantId);
         }
+    }
+
+    [SqlServerFact]
+    [Trait("Category", "SqlServer")]
+    public async Task PublisherFailure_RetriesWhenDueAndDoesNotRepublishCompletedMessage()
+    {
+        var tenantId = Guid.NewGuid();
+        var messageId = Guid.NewGuid().ToString("N");
+        var tenant = new TenantContext();
+        tenant.SetTenant(tenantId, "Outbox recovery test");
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlServer(Environment.GetEnvironmentVariable(ConnectionEnvName)!).Options;
+        await using var db = new AppDbContext(options, tenant, new NullAuditContext());
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        db.Tenants.Add(CreateTenant(tenantId));
+        await EnqueueAsync(CreateOutboxService(db, tenantId), messageId, tenantId, default);
+        await db.SaveChangesAsync();
+        var bus = new RecoveringMessageBus();
+        var job = new OutboxPublisherJob(
+            new TestOutboxRepository(db, tenantId), new Repository<JobExecutionLog>(db), new EfCoreAsyncQueryExecutor(),
+            bus, new MemoryDistributedLock(new LockOptions()), new TraceContextAccessor(), new UnitOfWork(db),
+            NullLogger<OutboxPublisherJob>.Instance, new SystemTenantScope(tenant, NullLogger<SystemTenantScope>.Instance),
+            new TenantStatusChecker(db));
+
+        async Task<OutboxMessage> RunPublisherAsync()
+        {
+            db.ChangeTracker.Clear();
+            await job.ExecuteAsync();
+            return await db.OutboxMessages.AsNoTracking().SingleAsync(x => x.MessageId == messageId);
+        }
+
+        var failed = await RunPublisherAsync();
+        Assert.Equal(ReliableMessageStatus.Pending, failed.Status);
+        Assert.Equal(1, failed.RetryCount);
+        Assert.NotNull(failed.ErrorMessage);
+        Assert.True(failed.NextRetryAt > DateTimeOffset.UtcNow);
+        await RunPublisherAsync();
+        Assert.Single(bus.Attempts);
+
+        await db.OutboxMessages.Where(x => x.MessageId == messageId)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.NextRetryAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
+        var recovered = await RunPublisherAsync();
+        Assert.Equal(ReliableMessageStatus.Published, recovered.Status);
+        Assert.NotNull(recovered.ProcessedAt);
+        Assert.Null(recovered.ErrorMessage);
+        Assert.Null(recovered.NextRetryAt);
+        await RunPublisherAsync();
+        Assert.Equal(2, bus.Attempts.Count);
+        Assert.All(bus.Attempts, attempt => Assert.Equal((tenantId, messageId), attempt));
+        await transaction.RollbackAsync();
+    }
+
+    // The publisher opens a system scope. Keep its batch limited to the tenant created by this test.
+    private sealed class TestOutboxRepository(AppDbContext db, Guid tenantId)
+        : Repository<OutboxMessage>(db), IRepository<OutboxMessage>
+    {
+        IQueryable<OutboxMessage> IRepository<OutboxMessage>.Query() => base.Query().Where(x => x.TenantId == tenantId);
+    }
+
+    private sealed class RecoveringMessageBus : IMessageBus
+    {
+        public bool IsEnabled => true;
+        public bool IsOutboxPublisherEnabled => true;
+        public List<(Guid? TenantId, string? MessageId)> Attempts { get; } = [];
+
+        public Task PublishRawAsync(string exchange, string routingKey, string payload, string? messageType = null,
+            string? headers = null, string? messageId = null, Guid? tenantId = null, CancellationToken cancellationToken = default)
+        {
+            Attempts.Add((tenantId, messageId));
+            return Attempts.Count == 1
+                ? Task.FromException(new IOException("Simulated broker interruption"))
+                : Task.CompletedTask;
+        }
+
+        public Task PublishAsync<T>(T message, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task PublishAsync<T>(string routingKey, T message, string? exchangeName = null,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task PublishAsync(string exchange, string routingKey, object message,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task SubscribeAsync<T>(string queueName, string routingKey, Func<T, CancellationToken, Task> handler,
+            string? exchangeName = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task PublishToQueueAsync<T>(string queueName, T message,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private static OutboxService CreateOutboxService(AppDbContext context, Guid tenantId)

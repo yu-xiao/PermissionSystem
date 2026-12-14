@@ -39,7 +39,7 @@ dotnet restore .\backend\PermissionSystem.IntegrationTests
 pwsh -NoProfile -File .\scripts\test-local-sqlserver.ps1
 ```
 
-默认只运行 `Category=SqlServer`。加上 `-AllIntegrationTests` 可运行整个集成测试项目。可用 `-Configuration` 指定构建配置，默认使用 `Debug`。核对测试汇总中的跳过数，当前 SQL Server 用例共 52 个。
+默认只运行 `Category=SqlServer`。加上 `-AllIntegrationTests` 可运行整个集成测试项目。可用 `-Configuration` 指定构建配置，默认使用 `Debug`。核对测试汇总中的跳过数，本次 SQL Server 验收包含 56 个用例，详见[第二阶段核心平台验收](core-platform-acceptance.md)。
 
 脚本从 `backend/PermissionSystem.Api/appsettings.Development.local.json` 读取本机开发库配置，在内存中切换到专用测试库，核对服务器、库名和 EF 迁移记录后，仅向本次 `dotnet test` 子进程传入测试环境变量。OAuth 测试会初始化数据，部分用例会写入和清理测试记录。请为这个库保留独立用途，避免多个测试进程同时使用它。直接运行普通 `dotnet test` 时，未配置测试环境变量的 SQL 用例仍会跳过。
 
